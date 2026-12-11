@@ -2245,7 +2245,15 @@ function sha256(s) {
         // class list being reordered, renamed or added to.
         function saveRoutine() {
             const ms = (store[currentUser] && store[currentUser].machines) || [];
-            store[currentUser].routine = activeSlots.map(i => (i !== "" && ms[i]) ? ms[i].name : "");
+            // A slot whose machine is only missing for now (list not loaded yet on this device)
+            // keeps its saved name. Before, opening the app too early blanked every slot for good.
+            const prev = store[currentUser].routine || [];
+            const have = new Set(ms.map(m => m.name.trim().toLowerCase()));
+            store[currentUser].routine = activeSlots.map((i, n) => {
+                if (i !== "" && ms[i]) return ms[i].name;
+                const old = prev[n];
+                return old && !have.has(old.trim().toLowerCase()) ? old : "";
+            });
             saveStore();
         }
 
