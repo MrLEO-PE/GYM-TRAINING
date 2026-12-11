@@ -31,7 +31,7 @@ await new Promise(r => site.listen(PORT, r));
 const browser = await puppeteer.launch({ headless: 'new', args: ['--no-sandbox'] });
 const page = await browser.newPage();
 page.on('pageerror', e => console.log('  ! page error: ' + e.message));
-page.on('dialog', async d => { await d.accept('leoleoleo'); });
+page.on('dialog', async d => { await d.accept(process.env.TEACHER_CODE || ''); });
 await page.setRequestInterception(true);
 page.on('request', r => r.url().includes('supabase.co') ? r.abort() : r.continue());   // shoot offline
 await page.setViewport({ width: 1000, height: 1400, deviceScaleFactor: 2 });

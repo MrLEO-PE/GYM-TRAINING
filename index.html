@@ -257,6 +257,9 @@
                    border:1px solid var(--card-border); background:transparent; color:var(--text-main); }
         .tab-btn.active { background:var(--accent-blue); border-color:var(--accent-blue); color:#fff; }
         [data-tab][hidden] { display:none !important; }
+        #cloudBanner[hidden] { display:none; }
+        .saved-big { text-align:center; padding:18px; margin-bottom:14px; border:2px solid var(--accent-green); border-radius:10px; background:rgba(63,185,80,0.12); }
+        .saved-big .num { font-size:3rem; font-weight:800; color:var(--accent-green); line-height:1.1; }
     </style>
     <script>
         // Applied before the body paints, otherwise a light-theme user gets a dark flash.
@@ -299,6 +302,10 @@
         </div>
     </div>
 
+
+    <div id="cloudBanner" hidden style="background:#b42318; color:#fff; font-weight:700; padding:12px 14px; border-radius:8px; margin-bottom:12px; text-align:center; position:sticky; top:0; z-index:60;">
+        ⚠️ NOT SAVED TO THE CLOUD — your work is only on this device. Do not close this page. Check the wifi; it will save by itself when it is back.
+    </div>
 
     <nav class="tab-bar" role="tablist">
         <button class="tab-btn" role="tab" data-for="rm" onclick="showTab('rm')">💪 My 1RM</button>
@@ -551,12 +558,14 @@
 
     <!-- 5. WORKOUT HISTORY & MOTIVATION LOG -->
     <div class="card" data-tab="log">
+        <div id="savedBanner"></div>
         <div style="display:flex; justify-content:space-between; align-items:center;">
             <h2>5. Session Log &amp; Motivation History</h2>
             <button class="btn-danger" onclick="clearHistory()">Clear All History</button>
         </div>
         <p style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 10px; margin-top:4px;">Review your overall session score percentages.</p>
         <div id="historyList"></div>
+        <div id="trashList"></div>
     </div>
 
 
@@ -632,7 +641,7 @@
                 <button class="btn btn-sm" id="classRefreshBtn" style="width:auto;" onclick="refreshClassOverview(true)">🔄 Refresh now</button>
                 <span id="classUpdatedAt" style="font-size:0.78rem; color:var(--text-muted);"></span>
                 <button class="btn btn-sm" id="classIgcseBtn" style="background:var(--btn-bright-green); color:var(--on-accent);" onclick="downloadClassIgcseLogs()">📄 Download every sheet</button>
-                <span style="font-size:0.78rem; color:var(--text-muted);">One PDF, one page per student, using the sessions each of them ticked.</span>
+                <span style="font-size:0.78rem; color:var(--text-muted);">One PDF, one page per student (two when they ticked more than 8), using the sessions each of them ticked.</span>
                 <span id="classIgcseStatus" style="font-size:0.8rem; width:100%;"></span>
             </div>
             <div id="classOverviewList" style="overflow-y:auto;"></div>
@@ -712,7 +721,37 @@
         applyTheme(currentTheme());
 
 
-        const TEACHER_CODE = "leoleoleo";
+        // Only a fingerprint (SHA-256) of the teacher code ships in the page, never the code itself.
+        const TEACHER_CODE_HASH = "2b3fc66d08d1a9eca4a0e56ba2498e62d65103ec7b6f05f81f07fc2091b5713d";
+        let lastTeacherCode = "";   // kept in memory only, for the server-side delete check
+function sha256(s) {
+    const K = [], H = [];
+    const isPrime = n => { for (let i = 2; i * i <= n; i++) if (n % i === 0) return false; return true; };
+    const frac = x => ((x - Math.floor(x)) * 4294967296) | 0;
+    for (let n = 2, c = 0; c < 64; n++) if (isPrime(n)) { if (c < 8) H[c] = frac(Math.pow(n, 1 / 2)); K[c++] = frac(Math.pow(n, 1 / 3)); }
+    const b = unescape(encodeURIComponent(s)), w = [], len = b.length * 8;
+    for (let i = 0; i < b.length; i++) w[i >> 2] |= b.charCodeAt(i) << (24 - (i % 4) * 8);
+    w[len >> 5] |= 0x80 << (24 - len % 32);
+    w[(((len + 64) >> 9) << 4) + 15] = len;
+    const rr = (x, n) => (x >>> n) | (x << (32 - n));
+    for (let o = 0; o < w.length; o += 16) {
+        const a = H.slice(), t = [];
+        for (let i = 0; i < 64; i++) {
+            if (i < 16) t[i] = w[o + i] | 0;
+            else {
+                const x = t[i - 15], y = t[i - 2];
+                t[i] = (t[i - 16] + (rr(x, 7) ^ rr(x, 18) ^ (x >>> 3)) + t[i - 7] + (rr(y, 17) ^ rr(y, 19) ^ (y >>> 10))) | 0;
+            }
+            const e = a[4], f = a[5], g = a[6], h = a[7], A = a[0], B = a[1], C = a[2];
+            const t1 = (h + (rr(e, 6) ^ rr(e, 11) ^ rr(e, 25)) + ((e & f) ^ (~e & g)) + K[i] + t[i]) | 0;
+            const t2 = ((rr(A, 2) ^ rr(A, 13) ^ rr(A, 22)) + ((A & B) ^ (A & C) ^ (B & C))) | 0;
+            a.pop(); a.unshift((t1 + t2) | 0); a[4] = (a[4] + t1) | 0;
+        }
+        for (let i = 0; i < 8; i++) H[i] = (H[i] + a[i]) | 0;
+    }
+    return H.map(x => ('00000000' + (x >>> 0).toString(16)).slice(-8)).join('');
+}
+
         const MACHINES_KEY = "__CLASS_MACHINES__"; // shared row: the class equipment list
 
         // The 13 muscles named in the Cambridge IGCSE PE 0413 syllabus.
@@ -896,6 +935,7 @@
                 merged = mergeObjects(normaliseUserData(base), mine, theirs, {
                     history: (b, l, c) => mergeKeyed(b, l, c, sessionKey, sameSessionIgnoringId),
                     machines: (b, l, c) => mergeKeyed(b, l, c, machineKey),
+                    trash: (b, l, c) => mergeKeyed(b, l, c, sessionKey),
                     archivedMachines: (b, l, c) => mergeKeyed(b, l, c, machineKey)
                 });
             } else {
@@ -904,6 +944,7 @@
                 merged = Object.assign({}, theirs);
                 Object.keys(mine).forEach(k => { if (merged[k] === undefined || merged[k] === null) merged[k] = mine[k]; });
                 merged.history = mergeKeyed([], mine.history, theirs.history, sessionKey, sameSessionIgnoringId);
+                merged.trash = mergeKeyed([], mine.trash, theirs.trash, sessionKey);
                 if (theirs.machines.length === 0) merged.machines = mine.machines;
                 if (theirs.archivedMachines.length === 0) merged.archivedMachines = mine.archivedMachines;
             }
@@ -957,7 +998,7 @@
             try {
                 const versionAtRequest = Object.assign({}, cloudEditVersion);
                 const writeAtRequest = cloudWriteActiveFor;
-                const response = await fetch(`${CLOUD_CONFIG.apiUrl}?select=user_id,data,updated_at`, {
+                const response = await fetch(`${CLOUD_CONFIG.apiUrl}?select=user_id,data,updated_at&user_id=not.like.${SNAP_PREFIX}*`, {
                     method: 'GET',
                     headers: {
                         'apikey': CLOUD_CONFIG.apiKey,
@@ -976,7 +1017,7 @@
                         localStorage.setItem('igcse_class_machines', JSON.stringify(classMachines));
                     }
 
-                    const studentRows = rows.filter(r => r.user_id !== MACHINES_KEY);
+                    const studentRows = rows.filter(r => r.user_id !== MACHINES_KEY && !r.user_id.startsWith('__'));
                     const cloudUserIds = new Set(studentRows.map(r => r.user_id));
 
                     // A student missing from the cloud was deleted there only if this device has
@@ -1010,6 +1051,7 @@
                     saveCloudBase();
                     savePending();
                     localStorage.setItem('igcse_synced_once', '1');
+                    snapshotDaily(rows);
 
                     // If the active user got purged, fall back to whoever remains
                     if (!store[currentUser]) {
@@ -1199,6 +1241,7 @@
                     statusBadge.className = "cloud-badge cloud-on";
                     statusBadge.textContent = pendingUsers.size ? "🔄 Saving..." : "🟢 Cloud Saved";
                     statusBadge.title = '';
+                    cloudSaveFailed = false; updateCloudBanner();
                 } else {
                     const errText = response && !response.bodyUsed ? await response.text() : 'other devices kept saving first';
                     throw new Error(`Sync failed (${response ? response.status : '-'}): ${errText}`);
@@ -1208,6 +1251,7 @@
                 statusBadge.className = "cloud-badge cloud-off";
                 statusBadge.textContent = "🟡 Not in the cloud yet — retrying";
                 statusBadge.title = err.message;
+                cloudSaveFailed = true; updateCloudBanner();
             }
         }
 
@@ -1281,11 +1325,44 @@
         }
 
 
+        // ---- DAILY SNAPSHOTS + SAVE WARNING ----
+        // Once a day the first device to read the whole class stores a copy of every record
+        // in the cloud itself, in one of 7 rotating slots (so the last week is always there).
+        // Not a substitute for the Backup file, but it survives a bad overwrite or a deleted student.
+        const SNAP_PREFIX = '__BACKUP_';
+        async function snapshotDaily(rows) {
+            try {
+                const today = new Date().toISOString().slice(0, 10);
+                if (localStorage.getItem('igcse_snap_day') === today) return;
+                if (rows.length < 2) return;
+                const slot = `${SNAP_PREFIX}${new Date().getUTCDay()}__`;
+                const headers = { 'apikey': CLOUD_CONFIG.apiKey, 'Authorization': `Bearer ${CLOUD_CONFIG.apiKey}` };
+                const check = await fetch(`${CLOUD_CONFIG.apiUrl}?user_id=eq.${slot}&select=updated_at`, { headers });
+                if (!check.ok) return;
+                const have = await check.json();
+                if (have.length && String(have[0].updated_at).slice(0, 10) === today) { localStorage.setItem('igcse_snap_day', today); return; }
+                const res = await fetch(`${CLOUD_CONFIG.apiUrl}?on_conflict=user_id`, {
+                    method: 'POST',
+                    headers: Object.assign({ 'Content-Type': 'application/json', 'Prefer': 'resolution=merge-duplicates' }, headers),
+                    body: JSON.stringify({ user_id: slot, data: { day: today, rows }, updated_at: new Date().toISOString() })
+                });
+                if (res.ok) localStorage.setItem('igcse_snap_day', today);
+            } catch (e) { console.error('Snapshot failed', e); }
+        }
+
+        let cloudSaveFailed = false;
+        function updateCloudBanner() {
+            const b = document.getElementById('cloudBanner');
+            if (b) b.hidden = !(cloudSaveFailed || !navigator.onLine);
+        }
+        window.addEventListener('online', updateCloudBanner);
+        window.addEventListener('offline', updateCloudBanner);
+
         // Teacher backup: every row in the cloud, saved as one file on this device.
         async function downloadBackup() {
             if (!askTeacherCode('download a backup of all student data')) return;
             try {
-                const res = await fetch(`${CLOUD_CONFIG.apiUrl}?select=user_id,data,updated_at`, {
+                const res = await fetch(`${CLOUD_CONFIG.apiUrl}?select=user_id,data,updated_at&user_id=not.like.${SNAP_PREFIX}*`, {
                     headers: { 'apikey': CLOUD_CONFIG.apiKey, 'Authorization': `Bearer ${CLOUD_CONFIG.apiKey}` }
                 });
                 if (!res.ok) throw new Error(res.status);
@@ -1501,10 +1578,11 @@
         function askTeacherCode(action) {
             const code = prompt(`Teacher code required to ${action}:`);
             if (code === null) return false;
-            if (code !== TEACHER_CODE) {
+            if (sha256(code) !== TEACHER_CODE_HASH) {
                 alert("Incorrect code. No changes made.");
                 return false;
             }
+            lastTeacherCode = code;
             return true;
         }
 
@@ -1609,6 +1687,21 @@
         }
 
 
+        // Deleting goes through a server function that checks the teacher code, so the public
+        // key alone cannot wipe a student (see supabase-security.sql). Until that file has been
+        // run in Supabase the function does not exist, and the plain delete is used instead.
+        async function deleteRowOnServer(userName) {
+            const h = { 'apikey': CLOUD_CONFIG.apiKey, 'Authorization': `Bearer ${CLOUD_CONFIG.apiKey}` };
+            const rpc = await fetch(`${CLOUD_CONFIG.apiUrl.replace(/\/workouts$/, '')}/rpc/teacher_delete`, {
+                method: 'POST',
+                headers: Object.assign({ 'Content-Type': 'application/json' }, h),
+                body: JSON.stringify({ p_user_id: userName, p_code: lastTeacherCode })
+            });
+            if (rpc.status === 404) return fetch(`${CLOUD_CONFIG.apiUrl}?user_id=eq.${encodeURIComponent(userName)}`, { method: 'DELETE', headers: h });
+            if (rpc.ok && (await rpc.clone().json()) !== true) return new Response('The server did not accept the teacher code', { status: 403 });
+            return rpc;
+        }
+
         async function deleteUser(userName) {
             const sessions = ((store[userName] || {}).history || []).length;
             if (!askTeacherCode(`permanently delete "${userName}" and their ${sessions} logged session${sessions === 1 ? '' : 's'}`)) return;
@@ -1623,13 +1716,7 @@
             savePending();
 
             try {
-                const response = await fetch(`${CLOUD_CONFIG.apiUrl}?user_id=eq.${encodeURIComponent(userName)}`, {
-                    method: 'DELETE',
-                    headers: {
-                        'apikey': CLOUD_CONFIG.apiKey,
-                        'Authorization': `Bearer ${CLOUD_CONFIG.apiKey}`
-                    }
-                });
+                const response = await deleteRowOnServer(userName);
                 if (!response.ok) {
                     const errText = await response.text();
                     console.error(`Cloud delete failed (${response.status}): ${errText}`);
@@ -2055,6 +2142,7 @@
             await saveClassMachines();
             Object.keys(store).forEach(n => reconcileMachines(n));
             saveStore();
+            Object.keys(store).forEach(n => { if (n !== currentUser) syncToCloud(n); });   // every student's record carries the new name
             closeEditMachine();
             renderMachines();
             showToast(`✅ Updated "${shared.name}" for the whole class.`, 2500);
@@ -2564,6 +2652,13 @@
             });
 
 
+            // Tapping Save twice must not log the same lesson twice.
+            const todayIso = new Date().toISOString().slice(0, 10);
+            if (store[currentUser].history.some(h => h.isoDate === todayIso && sameData(h.machines, machineDetails))) {
+                showToast('This exact session is already saved today.', 4000);
+                return;
+            }
+
             const allZero = machineDetails.every(m => m.sets.every(r => r === 0));
             if (allZero) {
                 const stillSave = confirm(
@@ -2611,6 +2706,9 @@
             renderLeaderboard();
             renderPersonalBestBanner();
 
+            showSavedBanner(successRate, previousBest, goal.name);
+            showTab('log');
+
             const isNewBest = previousBest === null || successRate > previousBest;
             const bestLine = isNewBest
                 ? (previousBest === null
@@ -2630,16 +2728,25 @@
                     openEpleyModal(overshootMachines[0].idx);
                 }
             } else {
-                alert(`Workout saved for ${currentUser}! Session Score: ${successRate}%${bestLine}`);
+                // The big score card in My Log replaces the old alert.
             }
         }
 
+
+        function showSavedBanner(score, prevBest, goalName) {
+            const el = document.getElementById('savedBanner');
+            const best = prevBest === null ? ' · 🏅 benchmark set' : score > prevBest ? ` · 🏅 NEW PERSONAL BEST (was ${prevBest}%)` : '';
+            el.innerHTML = `<div class="saved-big"><div>✅ Workout saved</div><div class="num">${score}%</div><div>${goalName}${best}</div></div>`;
+            clearTimeout(showSavedBanner._t);
+            showSavedBanner._t = setTimeout(() => { el.innerHTML = ''; }, 20000);
+        }
 
         // ---- CHOOSING WHICH SESSIONS GO ON THE IGCSE SHEET ----
         // The Cambridge form has room for exactly 8, so the student picks which 8 represent
         // their programme. Picks are stored by session id rather than position, so deleting
         // or adding a session cannot silently change what ends up on the sheet.
-        const IGCSE_SHEET_SESSIONS = 8;
+        const IGCSE_SHEET_SESSIONS = 16;   // two pages of eight
+        const IGCSE_PER_PAGE = 8;
 
         function newSessionId() { return 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
 
@@ -2690,6 +2797,7 @@
 
 
         function renderHistory() {
+            renderTrash();
             const container = document.getElementById('historyList');
             const userHistory = store[currentUser].history;
 
@@ -2710,7 +2818,7 @@
                     🏆 <b>${perfect}</b> lesson${perfect === 1 ? '' : 's'} at 100% &nbsp;·&nbsp; <b>${userHistory.length}</b> lesson${userHistory.length === 1 ? '' : 's'} done in total
                 </div>
                 <div style="border:1px solid ${tone}; color:${tone}; background:${full ? 'rgba(63,185,80,0.12)' : 'rgba(210,153,34,0.15)'}; border-radius:6px; padding:10px 12px; margin-bottom:12px; font-size:0.85rem;">
-                    📄 <b>Your IGCSE sheet has room for ${IGCSE_SHEET_SESSIONS} sessions only.</b><br>
+                    📄 <b>Your IGCSE sheet takes up to ${IGCSE_SHEET_SESSIONS} sessions (2 pages of ${IGCSE_PER_PAGE}).</b> The ${IGCSE_PER_PAGE} oldest by date go on page 1, the newest on page 2.<br>
                     ${auto
                         ? `You have not chosen any yet, so your <b>${Math.min(userHistory.length, IGCSE_SHEET_SESSIONS)} most recent</b> will be used. Tick the ${IGCSE_SHEET_SESSIONS} that best show your training below.`
                         : `You have chosen <b>${picks.length} of ${IGCSE_SHEET_SESSIONS}</b>.${full ? ' Your sheet is ready.' : ' Tick more below to fill the sheet.'}`}
@@ -2967,9 +3075,9 @@
         }
 
         // Pulls the last 8 sessions (oldest first) and the exercises used in them.
-        function buildIgcseData(userName) {
+        function buildIgcseData(userName, onlySessions) {
             const u = store[userName] || {};
-            const sessions = igcseSessions(userName);
+            const sessions = onlySessions || igcseSessions(userName);
             const order = (u.machines || []).map(m => m.name);
             const used = [];
             sessions.forEach(s => (s.machines || []).forEach(md => {
@@ -3012,7 +3120,8 @@
                 const chosen = igcsePicks().length;
                 const total = (store[currentUser].history || []).length;
                 el.innerHTML = `✅ <b>${d.sessions.length} session${d.sessions.length > 1 ? 's' : ''}</b> and `
-                    + `<b>${d.exercises.length} exercise${d.exercises.length > 1 ? 's' : ''}</b> will be written to the sheet.`
+                    + `<b>${d.exercises.length} exercise${d.exercises.length > 1 ? 's' : ''}</b> will be written to the sheet`
+                    + (d.sessions.length > IGCSE_PER_PAGE ? ` on 2 pages: the ${IGCSE_PER_PAGE} oldest on page 1, the others on page 2.` : '.')
                     + `<br><span style="color:var(--text-muted);">`
                     + (chosen
                         ? `These are the ${chosen} session${chosen > 1 ? 's' : ''} ticked in section 5.`
@@ -3064,7 +3173,7 @@
         // Fills one student's sheet from their saved details and their chosen sessions, then
         // flattens it. Shared by the single download and the whole-class download so both
         // produce exactly the same page.
-        async function fillIgcseSheet(templateBytes, userName) {
+        async function fillIgcsePage(templateBytes, userName, sessions) {
             const { PDFDocument, StandardFonts } = PDFLib;
             const hdr = (store[userName] && store[userName].igcse) || {};
             const doc = await PDFDocument.load(templateBytes);
@@ -3072,7 +3181,7 @@
             const setTxt = (n, v) => { try { form.getTextField(n).setText(String(v ?? '')); } catch (e) {} };
             const setSel = (n, v) => { try { if (v) form.getDropdown(n).select(v); } catch (e) {} };
 
-            const d = buildIgcseData(userName);
+            const d = buildIgcseData(userName, sessions);
 
             setSel('Syllabus and component', hdr.syllabus || '0413/02 Physical Education');
             setSel('Gender', hdr.gender);
@@ -3106,6 +3215,24 @@
             return { doc, sessionCount: d.sessions.length, missingDetails: !hdr.centre || !hdr.candNo };
         }
 
+
+        // Up to 16 sessions, oldest first by date: the 8 oldest fill page 1, the rest page 2.
+        // Fewer than 9 sessions give the same single page as before.
+        async function fillIgcseSheet(templateBytes, userName) {
+            const { PDFDocument } = PDFLib;
+            const all = igcseSessions(userName);
+            const chunks = [];
+            for (let i = 0; i < all.length; i += IGCSE_PER_PAGE) chunks.push(all.slice(i, i + IGCSE_PER_PAGE));
+            if (!chunks.length) chunks.push([]);
+            const pages = [];
+            for (const ch of chunks) pages.push(await fillIgcsePage(templateBytes, userName, ch));
+            let doc = pages[0].doc;
+            if (pages.length > 1) {
+                doc = await PDFDocument.create();
+                for (const pg of pages) (await doc.copyPages(pg.doc, [0])).forEach(x => doc.addPage(x));
+            }
+            return { doc, sessionCount: all.length, pageCount: pages.length, missingDetails: pages[0].missingDetails };
+        }
 
         async function generateIgcseLog() {
             const status = document.getElementById('igcseStatus');
@@ -3199,8 +3326,8 @@
           ],
           [
                     "11-tick-your-8.png",
-                    "Tick your 8 best sessions",
-                    "Your IGCSE sheet has room for 8. Tick the ones that best show your training — they turn green when chosen."
+                    "Tick your best sessions (up to 16)",
+                    "Your IGCSE sheet has room for 16 sessions: 2 pages of 8. Tick the ones that best show your training — they turn green when chosen. The 8 oldest go on page 1 and the 8 newest on page 2."
           ],
           [
                     "12-download-sheet.png",
@@ -3291,8 +3418,7 @@
                     const sheet = await fillIgcseSheet(bytes, names[i]);
                     if (sheet.sessionCount === 0) noSessions.push(names[i]);
                     if (sheet.missingDetails) noDetails.push(names[i]);
-                    const [page] = await out.copyPages(sheet.doc, [0]);
-                    out.addPage(page);
+                    (await out.copyPages(sheet.doc, sheet.doc.getPageIndices())).forEach(pg => out.addPage(pg));
                 }
 
                 status.textContent = '⏳ Building the file...';
@@ -3317,6 +3443,15 @@
         }
 
 
+        function classTodaySummary(names, todayStr) {
+            const esc = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+            const done = names.filter(n => (store[n].history || []).some(h => h.isoDate === todayStr));
+            const missing = names.filter(n => !done.includes(n)).sort((a, b) => a.localeCompare(b));
+            return `<div style="border:1px solid var(--card-border); background:var(--surface-sunken); border-radius:6px; padding:10px 12px; margin-bottom:12px; font-size:0.85rem; line-height:1.6;">
+                <b style="color:var(--accent-orange);">⏳ No session saved today (${missing.length}):</b> ${missing.length ? missing.map(esc).join(', ') : 'everyone has trained 🎉'}<br>
+                <b style="color:var(--accent-green);">✅ Saved today (${done.length})</b></div>`;
+        }
+
         function renderClassOverview() {
             const container = document.getElementById('classOverviewList');
             const todayStr = new Date().toISOString().slice(0, 10);
@@ -3333,7 +3468,7 @@
                 return;
             }
 
-            container.innerHTML = shownNames.map(name => {
+            container.innerHTML = classTodaySummary(shownNames, todayStr) + shownNames.map(name => {
                 const hist = store[name].history || [];
                 const last = hist[0];
                 const trainedToday = last && last.isoDate === todayStr;
@@ -3370,7 +3505,7 @@
                         </select>
                     </p>
                     <p style="font-size:0.85rem; margin-top:6px;">
-                        🏋️ <b>${hist.length}</b> session${hist.length === 1 ? '' : 's'} logged
+                        🏋️ <b>${hist.length}</b> session${hist.length === 1 ? '' : 's'} logged (<b style="color:var(--accent-green);">${hist.filter(h => h.successRate === 100).length}</b> at 100%)
                         &nbsp;·&nbsp; 🔧 <b>${routine.length}</b> machine${routine.length === 1 ? '' : 's'} chosen
                         &nbsp;·&nbsp; 📄 <b style="color:${picked ? 'var(--accent-green)' : 'var(--text-muted)'};">${picked}/${IGCSE_SHEET_SESSIONS}</b> ticked for the sheet${todayLine}
                     </p>
@@ -3464,6 +3599,40 @@
         }
 
 
+        // Deleted sessions wait 30 days in a bin, so a wrong tap during the exam is not final.
+        const TRASH_DAYS = 30;
+        function moveToTrash(user, sessions) {
+            const u = store[user];
+            u.trash = [...(u.trash || []), ...sessions.map(x => Object.assign({}, x, { deletedAt: Date.now() }))];
+        }
+        function purgeTrash() {
+            const limit = Date.now() - TRASH_DAYS * 86400000;
+            Object.values(store).forEach(u => { if (Array.isArray(u.trash)) u.trash = u.trash.filter(x => (x.deletedAt || 0) > limit); });
+        }
+        function renderTrash() {
+            const el = document.getElementById('trashList');
+            const t = ((store[currentUser] || {}).trash) || [];
+            if (!t.length) { el.innerHTML = ''; return; }
+            el.innerHTML = `<details style="margin-top:14px;"><summary style="cursor:pointer; color:var(--text-muted);">🗑️ Recently deleted (${t.length}) — kept ${TRASH_DAYS} days</summary>`
+                + t.map(x => `<div class="history-item" style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:8px;">
+                        <span>📅 ${x.date} — ${x.successRate}%</span>
+                        <button class="btn btn-sm" onclick="restoreFromTrash('${x.id}')">↩ Restore</button></div>`).join('')
+                + `</details>`;
+        }
+        function restoreFromTrash(id) {
+            const u = store[currentUser];
+            const at = (u.trash || []).findIndex(x => x.id === id);
+            if (at === -1) return;
+            if (!askTeacherCode('restore a deleted session')) return;
+            const [back] = u.trash.splice(at, 1);
+            delete back.deletedAt;
+            u.history = sortHistory([...u.history, back]);
+            saveStore();
+            renderHistory();
+            renderLeaderboard();
+            showToast('✅ Session restored.', 2500);
+        }
+
         function deleteLogItem(index) {
             const item = store[currentUser].history[index];
             if (!item) return;
@@ -3472,10 +3641,11 @@
             if (!confirm(
                 `Delete the session from ${item.date} for ${currentUser}?` +
                 (onSheet ? `\n\n⚠️ This session is ticked for their IGCSE sheet — it will be removed from it too.` : '') +
-                `\n\nThis cannot be undone.`
+                `\n\nIt stays under "Recently deleted" for ${TRASH_DAYS} days.`
             )) return;
 
-            store[currentUser].history.splice(index, 1);
+            const [gone] = store[currentUser].history.splice(index, 1);
+            moveToTrash(currentUser, [gone]);
             store[currentUser].igcsePicks = igcsePicks();   // drop the id we just removed
             saveStore();
             renderHistory();
@@ -3488,9 +3658,10 @@
             if (!askTeacherCode(`erase all ${count} logged session${count > 1 ? 's' : ''} for "${currentUser}"`)) return;
             if (!confirm(
                 `Erase ALL ${count} logged session${count > 1 ? 's' : ''} for ${currentUser}?\n\n` +
-                `This is their coursework evidence and it cannot be undone.`
+                `They stay under "Recently deleted" for ${TRASH_DAYS} days.`
             )) return;
 
+            moveToTrash(currentUser, store[currentUser].history);
             store[currentUser].history = [];
             store[currentUser].igcsePicks = [];
             saveStore();
@@ -3535,6 +3706,7 @@
 
             await migrateLegacyMachinesIfNeeded();
             Object.keys(store).forEach(n => { reconcileMachines(n); ensureSessionIds(n); });
+            purgeTrash();
             initUserData(currentUser);
             restoreRoutine();               // bring back the 8 exercises they last used
             restoreFocus();                 // and the training zone they were working on
