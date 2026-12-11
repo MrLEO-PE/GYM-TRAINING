@@ -17,6 +17,7 @@ on conflict (id) do update set code_hash = excluded.code_hash;
 
 -- Row Level Security on the data table: read, insert, update allowed; no delete policy.
 alter table public.workouts enable row level security;
+drop policy if exists "Allow anon full access" on public.workouts;   -- the original open policy (allowed delete)
 drop policy if exists anon_select on public.workouts;
 drop policy if exists anon_insert on public.workouts;
 drop policy if exists anon_update on public.workouts;
