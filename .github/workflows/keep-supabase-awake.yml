@@ -1,0 +1,14 @@
+# Supabase's free plan pauses a project after 7 days with no activity.
+# This reads one row every 3 days so the gym tracker never pauses, even in the holidays.
+name: Keep Supabase awake
+on:
+  schedule:
+    - cron: '0 6 */3 * *'
+  workflow_dispatch:
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Read one row from the database
+        run: |
+          curl -fsS "https://jhbvlvnggvbrgjhgcdaw.supabase.co/rest/v1/workouts?select=user_id&limit=1"             -H "apikey: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpoYnZsdm5nZ3ZicmdqaGdjZGF3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODc2MjUzNzgsImV4cCI6MjEwMzIwMTM3OH0.HLPqguyGiEnSC9s3uR6u4J1lpQZpRQRvGXi4ATmP1cI" -H "Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpoYnZsdm5nZ3ZicmdqaGdjZGF3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODc2MjUzNzgsImV4cCI6MjEwMzIwMTM3OH0.HLPqguyGiEnSC9s3uR6u4J1lpQZpRQRvGXi4ATmP1cI"
