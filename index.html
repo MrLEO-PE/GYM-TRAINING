@@ -289,6 +289,7 @@
             <button class="btn btn-sm" style="background:var(--btn-gold); color:var(--on-accent);" onclick="openClassOverview()" title="See the whole class">👥 Class</button>
             <button class="btn btn-sm" style="background:var(--btn-bright-green); color:var(--on-accent);" onclick="openIgcseLog()">📄 IGCSE</button>
             <button class="btn btn-sm" style="background:transparent; border:1px solid var(--accent-blue); color:var(--accent-blue);" onclick="openTutorial()" title="How to use this app, step by step">🎓 Tutorial</button>
+            <button class="btn btn-sm" style="background:transparent; border:1px solid var(--accent-green); color:var(--accent-green);" onclick="downloadBackup()" title="Teacher: save every student's data to a file">💾 Backup</button>
         </div>
     </div>
 
@@ -749,6 +750,9 @@
         }
 
         let classMachines = []; // [{ name, muscle }] — shared across every student
+        // Set by the full cloud read. The default machines may only be created when the cloud
+        // answered and truly holds no class list; a failed read must never look like "empty".
+        let cloudReadOk = false, cloudHasMachineRow = false;
 
         // Percentages are the Epley formula inverted (W/1RM = 30 / (30 + reps)),
         // so the working weight genuinely matches the rep target for each zone.
@@ -952,6 +956,8 @@
 
                     // The shared machine list lives in its own row, not a student profile
                     const machineRow = rows.find(r => r.user_id === MACHINES_KEY);
+                    cloudReadOk = true;
+                    cloudHasMachineRow = !!machineRow;
                     if (machineRow && machineRow.data && Array.isArray(machineRow.data.machines)) {
                         classMachines = machineRow.data.machines;
                         localStorage.setItem('igcse_class_machines', JSON.stringify(classMachines));
@@ -1210,6 +1216,7 @@
         function reconcileMachines(userName) {
             const u = store[userName];
             if (!u) return;
+            if (classMachines.length === 0) return;   // no list loaded: archiving now would hide every 1RM
             if (!u.machines) u.machines = [];
             if (!u.archivedMachines) u.archivedMachines = [];
 
@@ -1261,7 +1268,28 @@
         }
 
 
+        // Teacher backup: every row in the cloud, saved as one file on this device.
+        async function downloadBackup() {
+            if (!askTeacherCode('download a backup of all student data')) return;
+            try {
+                const res = await fetch(`${CLOUD_CONFIG.apiUrl}?select=user_id,data,updated_at`, {
+                    headers: { 'apikey': CLOUD_CONFIG.apiKey, 'Authorization': `Bearer ${CLOUD_CONFIG.apiKey}` }
+                });
+                if (!res.ok) throw new Error(res.status);
+                const rows = await res.json();
+                const a = document.createElement('a');
+                a.href = URL.createObjectURL(new Blob([JSON.stringify(rows)], { type: 'application/json' }));
+                a.download = `gym-backup-${new Date().toISOString().slice(0, 10)}.json`;
+                a.click();
+                URL.revokeObjectURL(a.href);
+                showToast(`💾 Backup saved (${rows.length} records). Keep the file private.`, 4000);
+            } catch (err) {
+                showToast('⚠️ Backup failed — check connection.', 4000);
+            }
+        }
+
         async function saveClassMachines() {
+            if (classMachines.length === 0) { showToast('⚠️ Class machine list is empty — not saved.', 3000); return; }
             localStorage.setItem('igcse_class_machines', JSON.stringify(classMachines));
             try {
                 const response = await fetch(`${CLOUD_CONFIG.apiUrl}?on_conflict=user_id`, {
@@ -2663,7 +2691,11 @@
             const full = picks.length >= IGCSE_SHEET_SESSIONS;
             const auto = picks.length === 0;
             const tone = full ? 'var(--accent-green)' : 'var(--accent-orange)';
+            const perfect = userHistory.filter(h => h.successRate === 100).length;
             container.innerHTML = `
+                <div style="border:1px solid var(--accent-green); background:rgba(63,185,80,0.12); border-radius:6px; padding:10px 12px; margin-bottom:12px; font-size:0.9rem;">
+                    🏆 <b>${perfect}</b> lesson${perfect === 1 ? '' : 's'} at 100% &nbsp;·&nbsp; <b>${userHistory.length}</b> lesson${userHistory.length === 1 ? '' : 's'} done in total
+                </div>
                 <div style="border:1px solid ${tone}; color:${tone}; background:${full ? 'rgba(63,185,80,0.12)' : 'rgba(210,153,34,0.15)'}; border-radius:6px; padding:10px 12px; margin-bottom:12px; font-size:0.85rem;">
                     📄 <b>Your IGCSE sheet has room for ${IGCSE_SHEET_SESSIONS} sessions only.</b><br>
                     ${auto
@@ -3458,6 +3490,7 @@
         // old per-student format. Fold them into one shared list instead of wiping them.
         async function migrateLegacyMachinesIfNeeded() {
             if (classMachines.length > 0) return;
+            if (!cloudReadOk || cloudHasMachineRow) return;   // offline or list exists: never overwrite it
             const seen = new Map();
             Object.keys(store).forEach(n => {
                 (store[n].machines || []).forEach(m => {
