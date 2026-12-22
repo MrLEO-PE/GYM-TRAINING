@@ -18,7 +18,7 @@
             --card-border: #30363d;
             --text-main: #c9d1d9;
             --text-heading: #ffffff;
-            --text-muted: var(--text-muted);
+            --text-muted: #8b949e;
             --accent-blue: #58a6ff;
             --accent-green: #3fb950;
             --accent-orange: #d29922;
@@ -252,12 +252,15 @@
             .epley-table td, .epley-table th { padding: 8px 4px; font-size: 0.8rem; }
         }
         /* Tabs: one part of the app on screen at a time, so students do not scroll. */
-        .tab-bar { display:flex; gap:6px; flex-wrap:wrap; margin:0 0 16px; position:sticky; top:0; z-index:50; background:var(--bg-color); padding:8px 0; }
+        /* The save warning and the tabs share one pinned bar, so the warning never covers the tabs. */
+        .sticky-top { position:sticky; top:0; z-index:50; background:var(--bg-color); padding-top:8px; margin-bottom:16px; }
+        .tab-bar { display:flex; gap:6px; flex-wrap:wrap; margin:0; padding:0 0 8px; }
         .tab-btn { flex:1 1 120px; padding:12px 10px; font-size:1rem; font-weight:700; border-radius:8px; cursor:pointer;
                    border:1px solid var(--card-border); background:transparent; color:var(--text-main); }
         .tab-btn.active { background:var(--accent-blue); border-color:var(--accent-blue); color:#fff; }
         [data-tab][hidden] { display:none !important; }
         #cloudBanner[hidden] { display:none; }
+        .masked { -webkit-text-security: disc; }   /* hidden like a password, but never offered to a tablet's password manager */
         .saved-big { text-align:center; padding:18px; margin-bottom:14px; border:2px solid var(--accent-green); border-radius:10px; background:rgba(63,185,80,0.12); }
         .saved-big .num { font-size:3rem; font-weight:800; color:var(--accent-green); line-height:1.1; }
     </style>
@@ -283,7 +286,7 @@
                 <span id="cloudStatus" class="cloud-badge cloud-off">🟡 Offline</span>
                 <button class="theme-toggle" id="themeToggle" onclick="toggleTheme()"></button>
             </div>
-            <p style="font-size:0.9rem; color:var(--text-muted); margin-top:4px;">Persistent Cloud Storage Active</p>
+            <p style="font-size:0.9rem; color:var(--text-muted); margin-top:4px;" id="lastSavedLine">Your work saves to the cloud by itself.</p>
         </div>
 
 
@@ -303,7 +306,8 @@
     </div>
 
 
-    <div id="cloudBanner" hidden style="background:#b42318; color:#fff; font-weight:700; padding:12px 14px; border-radius:8px; margin-bottom:12px; text-align:center; position:sticky; top:0; z-index:60;">
+    <div class="sticky-top">
+    <div id="cloudBanner" hidden style="background:#b42318; color:#fff; font-weight:700; padding:12px 14px; border-radius:8px; margin-bottom:8px; text-align:center;">
         ⚠️ NOT SAVED TO THE CLOUD — your work is only on this device. Do not close this page. Check the wifi; it will save by itself when it is back.
     </div>
 
@@ -313,6 +317,7 @@
         <button class="tab-btn" role="tab" data-for="board" onclick="showTab('board')">🏆 Leaderboard</button>
         <button class="tab-btn" role="tab" data-for="log" onclick="showTab('log')">📒 My Log</button>
     </nav>
+    </div>
 
     <!-- 1. MASTER MACHINE LIBRARY & 1RM BASELINE -->
     <div class="card" data-tab="rm">
@@ -639,12 +644,46 @@
             </div>
             <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:10px; margin-bottom:12px; background:var(--surface-sunken); border:1px solid var(--card-border); border-radius:6px;">
                 <button class="btn btn-sm" id="classRefreshBtn" style="width:auto;" onclick="refreshClassOverview(true)">🔄 Refresh now</button>
+                <button class="btn btn-sm" style="width:auto; background:transparent; border:1px solid var(--card-border); color:var(--text-main);" onclick="openChangeTeacherCode()">🔑 Change teacher code</button>
                 <span id="classUpdatedAt" style="font-size:0.78rem; color:var(--text-muted);"></span>
                 <button class="btn btn-sm" id="classIgcseBtn" style="background:var(--btn-bright-green); color:var(--on-accent);" onclick="downloadClassIgcseLogs()">📄 Download every sheet</button>
                 <span style="font-size:0.78rem; color:var(--text-muted);">One PDF, one page per student (two when they ticked more than 8), using the sessions each of them ticked.</span>
                 <span id="classIgcseStatus" style="font-size:0.8rem; width:100%;"></span>
             </div>
             <div id="classOverviewList" style="overflow-y:auto;"></div>
+        </div>
+    </div>
+
+
+    <!-- TEACHER CODE (typed hidden, checked on the server) -->
+    <div class="modal-overlay" id="teacherCodeModal">
+        <div class="modal-content" style="max-width:420px;">
+            <div class="modal-header">
+                <h2>🔒 Teacher code</h2>
+                <button class="close-btn" onclick="closeTeacherCode(false)">&times;</button>
+            </div>
+            <p id="teacherCodeWhy" style="font-size:0.85rem; color:var(--text-muted); margin-bottom:10px;"></p>
+            <form onsubmit="event.preventDefault(); submitTeacherCode();">
+                <input type="text" class="masked" id="teacherCodeInput" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Teacher code" onkeydown="if (event.key === 'Escape') closeTeacherCode(false)">
+                <p id="teacherCodeMsg" style="font-size:0.82rem; min-height:1.3em; margin:6px 0;"></p>
+                <button type="submit" class="btn" id="teacherCodeBtn">Confirm</button>
+            </form>
+        </div>
+    </div>
+
+    <div class="modal-overlay" id="newCodeModal">
+        <div class="modal-content" style="max-width:420px;">
+            <div class="modal-header">
+                <h2>🔑 Change teacher code</h2>
+                <button class="close-btn" onclick="closeNewCode()">&times;</button>
+            </div>
+            <p style="font-size:0.85rem; color:var(--text-muted); margin-bottom:10px;">At least 8 characters. The new code works on every device straight away, and the old one stops working.</p>
+            <form onsubmit="event.preventDefault(); saveNewCode();">
+                <input type="text" class="masked" id="newCode1" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="New code">
+                <input type="text" class="masked" id="newCode2" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Type it again" style="margin-top:8px;">
+                <p id="newCodeMsg" style="font-size:0.82rem; min-height:1.3em; margin:6px 0;"></p>
+                <button type="submit" class="btn">Save new code</button>
+            </form>
         </div>
     </div>
 
@@ -724,6 +763,7 @@
         // Only a fingerprint (SHA-256) of the teacher code ships in the page, never the code itself.
         const TEACHER_CODE_HASH = "2b3fc66d08d1a9eca4a0e56ba2498e62d65103ec7b6f05f81f07fc2091b5713d";
         let lastTeacherCode = "";   // kept in memory only, for the server-side delete check
+        const RPC_BASE = CLOUD_CONFIG.apiUrl.replace(/\/workouts$/, '') + '/rpc';
 function sha256(s) {
     const K = [], H = [];
     const isPrime = n => { for (let i = 2; i * i <= n; i++) if (n % i === 0) return false; return true; };
@@ -1211,7 +1251,7 @@ function sha256(s) {
                     const payload = JSON.stringify({ user_id: userName, data: body, updated_at: new Date().toISOString() });
                     if (row && attempt < 3) {   // the last attempt writes plainly, so a save never stalls
                         const unchangedSince = row.updated_at ? `updated_at=eq.${encodeURIComponent(row.updated_at)}` : 'updated_at=is.null';
-                        response = await fetch(`${CLOUD_CONFIG.apiUrl}?${userFilter}&${unchangedSince}`, {
+                        response = await fetch(`${CLOUD_CONFIG.apiUrl}?${userFilter}&${unchangedSince}&select=user_id`, {   // answer with the id only, not the whole record
                             method: 'PATCH',
                             headers: Object.assign({ 'Content-Type': 'application/json', 'Prefer': 'return=representation' }, headers),
                             body: payload
@@ -1242,6 +1282,8 @@ function sha256(s) {
                     statusBadge.textContent = pendingUsers.size ? "🔄 Saving..." : "🟢 Cloud Saved";
                     statusBadge.title = '';
                     cloudSaveFailed = false; updateCloudBanner();
+                    const ls = document.getElementById('lastSavedLine');
+                    if (ls) ls.textContent = '✓ Last saved to the cloud at ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
                 } else {
                     const errText = response && !response.bodyUsed ? await response.text() : 'other devices kept saving first';
                     throw new Error(`Sync failed (${response ? response.status : '-'}): ${errText}`);
@@ -1360,7 +1402,7 @@ function sha256(s) {
 
         // Teacher backup: every row in the cloud, saved as one file on this device.
         async function downloadBackup() {
-            if (!askTeacherCode('download a backup of all student data')) return;
+            if (!(await askTeacherCode('download a backup of all student data'))) return;
             try {
                 const res = await fetch(`${CLOUD_CONFIG.apiUrl}?select=user_id,data,updated_at&user_id=not.like.${SNAP_PREFIX}*`, {
                     headers: { 'apikey': CLOUD_CONFIG.apiKey, 'Authorization': `Bearer ${CLOUD_CONFIG.apiKey}` }
@@ -1575,15 +1617,85 @@ function sha256(s) {
         }
 
 
+        // The code is typed into a hidden field (not a pop-up the projector shows in clear) and
+        // checked by the server, so it can be changed from the app without a new version.
+        let teacherCodeResolve = null;
         function askTeacherCode(action) {
-            const code = prompt(`Teacher code required to ${action}:`);
-            if (code === null) return false;
-            if (sha256(code) !== TEACHER_CODE_HASH) {
-                alert("Incorrect code. No changes made.");
-                return false;
-            }
-            lastTeacherCode = code;
-            return true;
+            return new Promise(resolve => {
+                teacherCodeResolve = resolve;
+                document.getElementById('teacherCodeWhy').textContent = `Needed to ${action}.`;
+                document.getElementById('teacherCodeMsg').textContent = '';
+                document.getElementById('teacherCodeBtn').disabled = false;
+                const input = document.getElementById('teacherCodeInput');
+                input.value = '';
+                document.getElementById('teacherCodeModal').classList.add('active');
+                setTimeout(() => input.focus(), 50);
+            });
+        }
+        function closeTeacherCode(ok) {
+            document.getElementById('teacherCodeModal').classList.remove('active');
+            document.getElementById('teacherCodeInput').value = '';
+            const r = teacherCodeResolve;
+            teacherCodeResolve = null;
+            if (r) r(ok);
+        }
+        // true / false, or null when it cannot be checked (no connection).
+        async function teacherCodeIsRight(code) {
+            try {
+                const res = await fetch(`${RPC_BASE}/teacher_check`, {
+                    method: 'POST',
+                    headers: { 'apikey': CLOUD_CONFIG.apiKey, 'Authorization': `Bearer ${CLOUD_CONFIG.apiKey}`, 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ p_code: code })
+                });
+                if (res.status === 404) return sha256(code) === TEACHER_CODE_HASH;   // supabase-security-2.sql not run yet
+                if (!res.ok) return null;
+                return (await res.json()) === true;
+            } catch (e) { return null; }
+        }
+        async function submitTeacherCode() {
+            const code = document.getElementById('teacherCodeInput').value;
+            const msg = document.getElementById('teacherCodeMsg');
+            const btn = document.getElementById('teacherCodeBtn');
+            if (!code || btn.disabled) return;
+            btn.disabled = true;
+            msg.style.color = 'var(--text-muted)';
+            msg.textContent = 'Checking...';
+            const ok = await teacherCodeIsRight(code);
+            btn.disabled = false;
+            if (ok === true) { lastTeacherCode = code; closeTeacherCode(true); return; }
+            msg.style.color = 'var(--danger)';
+            msg.textContent = ok === false ? 'Wrong code. Nothing was changed.' : 'No connection, so the code cannot be checked. Try again in a moment.';
+        }
+
+        async function openChangeTeacherCode() {
+            if (!(await askTeacherCode('change the teacher code'))) return;
+            ['newCode1', 'newCode2'].forEach(id => document.getElementById(id).value = '');
+            document.getElementById('newCodeMsg').textContent = '';
+            document.getElementById('newCodeModal').classList.add('active');
+            setTimeout(() => document.getElementById('newCode1').focus(), 50);
+        }
+        function closeNewCode() {
+            ['newCode1', 'newCode2'].forEach(id => document.getElementById(id).value = '');
+            document.getElementById('newCodeModal').classList.remove('active');
+        }
+        async function saveNewCode() {
+            const a = document.getElementById('newCode1').value, b = document.getElementById('newCode2').value;
+            const msg = document.getElementById('newCodeMsg');
+            msg.style.color = 'var(--danger)';
+            if (a.length < 8) { msg.textContent = 'Use at least 8 characters.'; return; }
+            if (a !== b) { msg.textContent = 'The two codes are not the same.'; return; }
+            try {
+                const res = await fetch(`${RPC_BASE}/teacher_set_code`, {
+                    method: 'POST',
+                    headers: { 'apikey': CLOUD_CONFIG.apiKey, 'Authorization': `Bearer ${CLOUD_CONFIG.apiKey}`, 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ p_old: lastTeacherCode, p_new: a })
+                });
+                if (res.status === 404) { msg.textContent = 'Run supabase-security-2.sql in Supabase first.'; return; }
+                if (!res.ok || (await res.json()) !== true) { msg.textContent = 'Not changed: the server refused it.'; return; }
+            } catch (e) { msg.textContent = 'No connection. The code was not changed.'; return; }
+            lastTeacherCode = a;
+            closeNewCode();
+            showToast('✅ Teacher code changed for every device.', 4000);
         }
 
 
@@ -1627,7 +1739,7 @@ function sha256(s) {
             
             if (Object.keys(store).length === 0) initUserData(currentUser);
             
-            Object.keys(store).forEach(u => {
+            Object.keys(store).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' })).forEach(u => {
                 const opt = document.createElement('option');
                 opt.value = u;
                 opt.textContent = u;
@@ -1692,7 +1804,7 @@ function sha256(s) {
         // run in Supabase the function does not exist, and the plain delete is used instead.
         async function deleteRowOnServer(userName) {
             const h = { 'apikey': CLOUD_CONFIG.apiKey, 'Authorization': `Bearer ${CLOUD_CONFIG.apiKey}` };
-            const rpc = await fetch(`${CLOUD_CONFIG.apiUrl.replace(/\/workouts$/, '')}/rpc/teacher_delete`, {
+            const rpc = await fetch(`${RPC_BASE}/teacher_delete`, {
                 method: 'POST',
                 headers: Object.assign({ 'Content-Type': 'application/json' }, h),
                 body: JSON.stringify({ p_user_id: userName, p_code: lastTeacherCode })
@@ -1704,7 +1816,7 @@ function sha256(s) {
 
         async function deleteUser(userName) {
             const sessions = ((store[userName] || {}).history || []).length;
-            if (!askTeacherCode(`permanently delete "${userName}" and their ${sessions} logged session${sessions === 1 ? '' : 's'}`)) return;
+            if (!(await askTeacherCode(`permanently delete "${userName}" and their ${sessions} logged session${sessions === 1 ? '' : 's'}`))) return;
             if (!confirm(`Are you sure? This will permanently delete "${userName}" and all their data, locally and in the cloud.`)) return;
 
             delete store[userName];
@@ -2049,6 +2161,20 @@ function sha256(s) {
         }
 
 
+        // "6. WEIGHTED LUNGES" and "weighted lunges" are the same machine to a student.
+        function machineWords(n) {
+            return String(n).toLowerCase().replace(/^\s*\d+[.)]?\s*/, '').replace(/[^a-z0-9]+/g, ' ').trim().split(' ')
+                .filter(w => w && !['the', 'with', 'on', 'a', 'machine'].includes(w))
+                .map(w => w.length > 3 ? w.replace(/s$/, '') : w);
+        }
+        function machinesLookAlike(a, b) {
+            const A = machineWords(a), B = machineWords(b);
+            if (!A.length || !B.length) return false;
+            if (A.join(' ') === B.join(' ')) return true;
+            const shared = A.filter(w => B.includes(w)).length;
+            return shared >= 2 && shared >= Math.min(A.length, B.length);   // the shorter name sits inside the longer one
+        }
+
         async function addMachine() {
             const name = document.getElementById('newMachineName').value.trim();
             const muscles = normaliseMuscles(collectMuscles(['newMuscle1', 'newMuscle2', 'newMuscle3']));
@@ -2060,6 +2186,9 @@ function sha256(s) {
                 alert(`"${existing.name}" is already in the class machine list — no need to add it again.\n\nJust enter your own PR for it above.`);
                 return;
             }
+            // Near-duplicates ("bicep curl" next to "Biceps Curl") make students pick the wrong one.
+            const similar = classMachines.find(m => machinesLookAlike(m.name, name));
+            if (similar && !confirm(`"${similar.name}" is already on the class list and looks like the same machine.\n\nAdd "${name}" as a separate machine anyway?`)) return;
 
             classMachines.push({ name, muscles, muscle: muscles.join(', ') });
             await saveClassMachines();
@@ -2076,11 +2205,11 @@ function sha256(s) {
         let editingMachineName = null;
 
         // Editing changes it for every student — teacher code required.
-        function editMachine(idx) {
+        async function editMachine(idx) {
             const machine = store[currentUser].machines[idx];
             const shared = classMachines.find(m => m.name.trim().toLowerCase() === machine.name.trim().toLowerCase());
             if (!shared) { alert("This machine isn't on the shared list."); return; }
-            if (!askTeacherCode(`edit "${machine.name}" for the whole class`)) return;
+            if (!(await askTeacherCode(`edit "${machine.name}" for the whole class`))) return;
 
             editingMachineName = shared.name;
             document.getElementById('editMachineName').value = shared.name;
@@ -2190,7 +2319,7 @@ function sha256(s) {
         // PR data is archived, not destroyed: re-adding the machine restores everyone's numbers.
         async function deleteMachine(idx) {
             const machine = store[currentUser].machines[idx];
-            if (!askTeacherCode(`remove "${machine.name}" from the class machine list`)) return;
+            if (!(await askTeacherCode(`remove "${machine.name}" from the class machine list`))) return;
             if (!confirm(`Remove "${machine.name}" for the whole class?\n\nStudents' PRs for it are kept hidden — re-adding the machine later restores them.`)) return;
 
             classMachines = classMachines.filter(m => m.name.trim().toLowerCase() !== machine.name.trim().toLowerCase());
@@ -2784,6 +2913,9 @@ function sha256(s) {
                 renderHistory();
                 return;
             } else {
+                const s = (store[currentUser].history || []).find(h => h.id === id);
+                const sameDay = s && (store[currentUser].history || []).find(h => h.id !== id && h.isoDate === s.isoDate && picks.includes(h.id));
+                if (sameDay) showToast(`Note: you already ticked a session on ${s.date}. Both will be on your sheet.`, 4000);
                 picks.push(id);
             }
             store[currentUser].igcsePicks = picks;
@@ -2797,7 +2929,10 @@ function sha256(s) {
             const u = store[userName] || {};
             const hist = u.history || [];
             const picked = (u.igcsePicks || []).map(id => hist.find(s => s.id === id)).filter(Boolean);
-            const chosen = picked.length ? picked : hist.slice(0, IGCSE_SHEET_SESSIONS);
+            // Nothing ticked: the latest sessions, one per day (the last saved that day), so a
+            // double-tapped Save never fills two columns of the official form with the same lesson.
+            const onePerDay = hist.filter((s, i) => hist.findIndex(x => x.isoDate === s.isoDate) === i);
+            const chosen = picked.length ? picked : onePerDay.slice(0, IGCSE_SHEET_SESSIONS);
             return chosen.slice(0, IGCSE_SHEET_SESSIONS)
                          .slice()
                          .sort((a, b) => String(a.isoDate || '').localeCompare(String(b.isoDate || '')));
@@ -2828,7 +2963,7 @@ function sha256(s) {
                 <div style="border:1px solid ${tone}; color:${tone}; background:${full ? 'rgba(63,185,80,0.12)' : 'rgba(210,153,34,0.15)'}; border-radius:6px; padding:10px 12px; margin-bottom:12px; font-size:0.85rem;">
                     📄 <b>Your IGCSE sheet takes up to ${IGCSE_SHEET_SESSIONS} sessions (2 pages of ${IGCSE_PER_PAGE}).</b> The ${IGCSE_PER_PAGE} oldest by date go on page 1, the newest on page 2.<br>
                     ${auto
-                        ? `You have not chosen any yet, so your <b>${Math.min(userHistory.length, IGCSE_SHEET_SESSIONS)} most recent</b> will be used. Tick the ${IGCSE_SHEET_SESSIONS} that best show your training below.`
+                        ? `You have not chosen any yet, so your <b>${igcseSessions(currentUser).length} most recent</b> (one per day) will be used. Tick the ${IGCSE_SHEET_SESSIONS} that best show your training below.`
                         : `You have chosen <b>${picks.length} of ${IGCSE_SHEET_SESSIONS}</b>.${full ? ' Your sheet is ready.' : ' Tick more below to fill the sheet.'}`}
                 </div>`;
 
@@ -3132,8 +3267,8 @@ function sha256(s) {
                     + (d.sessions.length > IGCSE_PER_PAGE ? ` on 2 pages: the ${IGCSE_PER_PAGE} oldest on page 1, the others on page 2.` : '.')
                     + `<br><span style="color:var(--text-muted);">`
                     + (chosen
-                        ? `These are the ${chosen} session${chosen > 1 ? 's' : ''} ticked in section 5.`
-                        : `No sessions are ticked in section 5, so the most recent ${d.sessions.length} of ${total} are used. The sheet holds ${IGCSE_SHEET_SESSIONS}.`)
+                        ? `These are the ${chosen} session${chosen > 1 ? 's' : ''} ticked in 📒 My Log.`
+                        : `No sessions are ticked in 📒 My Log, so the most recent ${d.sessions.length} of ${total} are used, one per day. The sheet holds ${IGCSE_SHEET_SESSIONS}.`)
                     + `</span>`;
             }
             const saved = (store[currentUser] && store[currentUser].igcse) || {};
@@ -3290,7 +3425,7 @@ function sha256(s) {
           [
                     "02-your-1rm.png",
                     "Enter your 1RM",
-                    "For each machine, type the heaviest weight you can lift once, then tap <b>Verify</b>. Every target weight the app gives you is worked out from this number."
+                    "Open the <b>💪 My 1RM</b> tab. For each machine, type the heaviest weight you can lift once, then tap <b>Verify</b>. Every target weight the app gives you is worked out from this number."
           ],
           [
                     "03-epley-table.png",
@@ -3305,7 +3440,7 @@ function sha256(s) {
           [
                     "05-todays-focus.png",
                     "Pick today’s focus",
-                    "Endurance, Size or Strength. Each one changes the weight, the reps and the sets you are aiming for, so pick the one your lesson is about."
+                    "Open the <b>🏋️ Today's Lesson</b> tab and pick Endurance, Size or Strength. Each one changes the weight, the reps and the sets you are aiming for, so pick the one your lesson is about."
           ],
           [
                     "06-pick-machines.png",
@@ -3330,17 +3465,17 @@ function sha256(s) {
           [
                     "10-save-workout.png",
                     "Save the session",
-                    "Say how hard it felt, then tap <b>Save Today’s Workout</b>. Your score is how close you got to your targets."
+                    "Say how hard it felt, then tap <b>Save Today’s Workout</b>. Your score is how close you got to your targets. The app then shows it big in <b>📒 My Log</b>."
           ],
           [
                     "11-tick-your-8.png",
                     "Tick your best sessions (up to 16)",
-                    "Your IGCSE sheet has room for 16 sessions: 2 pages of 8. Tick the ones that best show your training — they turn green when chosen. The 8 oldest go on page 1 and the 8 newest on page 2."
+                    "In <b>📒 My Log</b>, tick the sessions that best show your training, up to 16. They turn green when chosen. The 8 oldest go on page 1 of your IGCSE sheet and the 8 newest on page 2."
           ],
           [
                     "12-download-sheet.png",
                     "Download your IGCSE log",
-                    "Tap <b>IGCSE Log</b>, fill in your centre and candidate number once, and download the sheet to hand in."
+                    "Tap <b>📄 IGCSE</b> at the top, fill in your centre and candidate number once, and download the sheet to hand in."
           ]
 ];
         let tutorialAt = 0;
@@ -3384,6 +3519,7 @@ function sha256(s) {
                 clearInterval(classOverviewTimer);
                 return;
             }
+            if (document.hidden && !manual) return;   // nobody is looking at it: skip, it re-reads every student
             const btn = document.getElementById('classRefreshBtn');
             if (manual && btn) btn.disabled = true;
             stampClassOverview('Refreshing...');
@@ -3404,7 +3540,7 @@ function sha256(s) {
 
 
         // Every student's sheet in one file, one page each, using the sessions each of them
-        // ticked in section 5. A student who ticked nothing still gets their latest work.
+        // ticked in My Log. A student who ticked nothing still gets their latest work, one per day.
         async function downloadClassIgcseLogs() {
             const status = document.getElementById('classIgcseStatus');
             const btn = document.getElementById('classIgcseBtn');
@@ -3463,7 +3599,7 @@ function sha256(s) {
         function renderClassOverview() {
             const container = document.getElementById('classOverviewList');
             const todayStr = new Date().toISOString().slice(0, 10);
-            const names = Object.keys(store);
+            const names = Object.keys(store).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
 
             if (names.length === 0) {
                 container.innerHTML = `<p style="color:var(--text-muted);">No students found. Try 🔄 Refresh List first.</p>`;
@@ -3535,10 +3671,10 @@ function sha256(s) {
         // the numbers underneath it the way a free-typed score could.
         let editSessionIndex = null;
 
-        function openEditSession(index) {
+        async function openEditSession(index) {
             const item = store[currentUser].history[index];
             if (!item) return;
-            if (!askTeacherCode(`edit the session logged on ${item.date}`)) return;
+            if (!(await askTeacherCode(`edit the session logged on ${item.date}`))) return;
 
             editSessionIndex = index;
             document.getElementById('editSessionDate').value = item.isoDate || '';
@@ -3627,11 +3763,11 @@ function sha256(s) {
                         <button class="btn btn-sm" onclick="restoreFromTrash('${x.id}')">↩ Restore</button></div>`).join('')
                 + `</details>`;
         }
-        function restoreFromTrash(id) {
+        async function restoreFromTrash(id) {
             const u = store[currentUser];
             const at = (u.trash || []).findIndex(x => x.id === id);
             if (at === -1) return;
-            if (!askTeacherCode('restore a deleted session')) return;
+            if (!(await askTeacherCode('restore a deleted session'))) return;
             const [back] = u.trash.splice(at, 1);
             delete back.deletedAt;
             u.history = sortHistory([...u.history, back]);
@@ -3641,11 +3777,11 @@ function sha256(s) {
             showToast('✅ Session restored.', 2500);
         }
 
-        function deleteLogItem(index) {
+        async function deleteLogItem(index) {
             const item = store[currentUser].history[index];
             if (!item) return;
             const onSheet = igcsePicks().includes(item.id);
-            if (!askTeacherCode(`delete the session logged on ${item.date}`)) return;
+            if (!(await askTeacherCode(`delete the session logged on ${item.date}`))) return;
             if (!confirm(
                 `Delete the session from ${item.date} for ${currentUser}?` +
                 (onSheet ? `\n\n⚠️ This session is ticked for their IGCSE sheet — it will be removed from it too.` : '') +
@@ -3660,10 +3796,10 @@ function sha256(s) {
         }
 
 
-        function clearHistory() {
+        async function clearHistory() {
             const count = (store[currentUser].history || []).length;
             if (count === 0) { alert(`${currentUser} has no sessions to clear.`); return; }
-            if (!askTeacherCode(`erase all ${count} logged session${count > 1 ? 's' : ''} for "${currentUser}"`)) return;
+            if (!(await askTeacherCode(`erase all ${count} logged session${count > 1 ? 's' : ''} for "${currentUser}"`))) return;
             if (!confirm(
                 `Erase ALL ${count} logged session${count > 1 ? 's' : ''} for ${currentUser}?\n\n` +
                 `They stay under "Recently deleted" for ${TRASH_DAYS} days.`

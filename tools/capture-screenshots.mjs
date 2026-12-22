@@ -40,9 +40,20 @@ await page.goto(`http://localhost:${PORT}/index.html`);
 await page.evaluate(() => localStorage.setItem('igcse_theme', 'dark'));
 await page.goto(`http://localhost:${PORT}/index.html`, { waitUntil: 'networkidle2' });
 await new Promise(r => setTimeout(r, 1800));
+// Shot offline, so the app rightly warns "not saved": keep that banner out of the pictures.
+await page.addStyleTag({ content: '#cloudBanner { display: none !important; } .sticky-top { position: static !important; }' });
 
 // A believable student, so the pictures show a real screen rather than empty fields.
 await page.evaluate(() => {
+  // Offline the app no longer invents a machine list (that once overwrote the real one), so give it the class's own.
+  classMachines = [
+    ['1. SEATED ROW', ['Latissimus dorsi', 'Trapezius', 'Biceps']],
+    ['2. HIGH PULLY', ['Latissimus dorsi', 'Biceps', 'Trapezius']],
+    ['3. SHOULDER PRESS', ['Deltoid', 'Triceps', 'Trapezius']],
+    ['4. WEIGHTED SIT-UP BENCH', ['Abdominals', 'Hip flexors', 'Quadriceps group']],
+    ['6. WEIGHTED LUNGES', ['Quadriceps group', 'Gluteals', 'Hamstring group']]
+  ].map(([name, muscles]) => ({ name, muscles, muscle: muscles.join(', ') }));
+  reconcileMachines(currentUser);
   const u = store[currentUser];
   u.machines.forEach((m, i) => {
     m.pr = [60, 45, 80, 50, 40][i] || 50;
@@ -85,9 +96,10 @@ async function shot(name, selector, padTop = 14, padBottom = 14, fullWidth = fal
 }
 
 console.log('capturing:');
+console.log('  dark --text-muted: ' + await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--text-muted').trim()));
 await shot('your-name', '.profile-box', 10, 10);
 
-await page.evaluate(() => { const s = document.getElementById('machineSectionBody'); if (s) s.style.display = 'block'; });
+await page.evaluate(() => { showTab('rm'); const s = document.getElementById('machineSectionBody'); if (s) s.style.display = 'block'; });
 await shot('your-1rm', '#machineList .machine-row');
 
 await page.evaluate(() => openEpleyModal(0));
@@ -100,6 +112,7 @@ await new Promise(r => setTimeout(r, 500));
 await shot('safety', '#safetyModal .modal-content', 6, 6);
 await page.evaluate(() => document.querySelectorAll('.modal-overlay.active').forEach(m => m.classList.remove('active')));
 
+await page.evaluate(() => showTab('today'));
 await shot('todays-focus', '#mode-endurance', 52, 14, true);
 await shot('pick-machines', '#slotPickerContainer', 34, 44, true);
 await shot('reps-and-sets', '#setsCountTabs', 22, 34, true);
@@ -124,6 +137,7 @@ await page.evaluate(() => {
   store[currentUser].history = [20, 18, 16, 14, 12, 10, 8, 6, 4, 2].map(mk);
   store[currentUser].igcsePicks = ['t20', 't18', 't16'];
   renderHistory();
+  showTab('log');
 });
 await new Promise(r => setTimeout(r, 500));
 await shot('tick-your-8', '#historyList', 34, 10, true);
