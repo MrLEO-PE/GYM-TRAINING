@@ -3669,14 +3669,14 @@ function sha256(s) {
         // The score is never typed directly; it is always recalculated from whatever is saved
         // here, using each machine's own stored target, so it cannot drift out of step with
         // the numbers underneath it the way a free-typed score could.
-        let editSessionIndex = null;
+        let editSessionId = null;   // by id, not position: a sync can reorder the list while the boxes are open
 
         async function openEditSession(index) {
             const item = store[currentUser].history[index];
             if (!item) return;
             if (!(await askTeacherCode(`edit the session logged on ${item.date}`))) return;
 
-            editSessionIndex = index;
+            editSessionId = item.id;
             document.getElementById('editSessionDate').value = item.isoDate || '';
             document.getElementById('editSessionRpe').value = item.rpe ? String(item.rpe) : '';
 
@@ -3694,12 +3694,12 @@ function sha256(s) {
         }
 
         function closeEditSession() {
-            editSessionIndex = null;
+            editSessionId = null;
             document.getElementById('editSessionModal').classList.remove('active');
         }
 
         function submitEditSession() {
-            const item = store[currentUser].history[editSessionIndex];
+            const item = store[currentUser].history.find(s => s.id === editSessionId);
             if (!item) return;
 
             const newIso = document.getElementById('editSessionDate').value;
@@ -3764,10 +3764,12 @@ function sha256(s) {
                 + `</details>`;
         }
         async function restoreFromTrash(id) {
+            if (!(((store[currentUser] || {}).trash) || []).some(x => x.id === id)) return;
+            if (!(await askTeacherCode('restore a deleted session'))) return;
+            // Looked up again by id: a sync can replace the record while the code box is open.
             const u = store[currentUser];
             const at = (u.trash || []).findIndex(x => x.id === id);
             if (at === -1) return;
-            if (!(await askTeacherCode('restore a deleted session'))) return;
             const [back] = u.trash.splice(at, 1);
             delete back.deletedAt;
             u.history = sortHistory([...u.history, back]);
@@ -3788,7 +3790,10 @@ function sha256(s) {
                 `\n\nIt stays under "Recently deleted" for ${TRASH_DAYS} days.`
             )) return;
 
-            const [gone] = store[currentUser].history.splice(index, 1);
+            // By id, not position: a sync can add a session above it while the code box is open.
+            const at = store[currentUser].history.findIndex(s => s.id === item.id);
+            if (at === -1) return;
+            const [gone] = store[currentUser].history.splice(at, 1);
             moveToTrash(currentUser, [gone]);
             store[currentUser].igcsePicks = igcsePicks();   // drop the id we just removed
             saveStore();

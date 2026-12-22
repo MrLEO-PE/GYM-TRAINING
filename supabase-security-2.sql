@@ -44,7 +44,6 @@ begin
   return new;
 end;
 $$;
-revoke all on function public.keep_old_workout() from public, anon, authenticated;
 
 drop trigger if exists keep_old_workout on public.workouts;
 create trigger keep_old_workout before update or delete on public.workouts
