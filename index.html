@@ -2182,8 +2182,8 @@ function sha256(s) {
                 if (!proceed) return;
             }
 
+            const note = resetLevelForNewPr(machine, appliedPR);   // before the test is recorded: compares with the last one
             recordVerifiedPr(machine, appliedPR); // testing on the Epley table is a real, deliberate test
-            const note = resetLevelForNewPr(machine, appliedPR);
             machine.pr = appliedPR;
             saveStore();
             renderMachines();
@@ -2309,10 +2309,12 @@ function sha256(s) {
         }
 
 
-        // A new 1RM already holds the strength the level-up kg stood for: keeping both counts
-        // the gain twice and sets the target too heavy. The test history is left untouched.
+        // A new tested 1RM already holds the strength the level-up kg stood for: keeping both
+        // counts the gain twice and sets the target too heavy. Only a deliberate test (Epley or
+        // Verify) clears it, never typing, so a typo cannot wipe a level-up. History is untouched.
         function resetLevelForNewPr(machine, newPr) {
-            if (!machine.levelKg || newPr === machine.pr) return '';
+            const lastTested = machine.verifiedPr ?? machine.pr;
+            if (!machine.levelKg || !(newPr > 0) || newPr === lastTested) return '';
             const was = machine.levelKg;
             machine.levelKg = 0;
             return `Your level-up (${was > 0 ? '+' : ''}${kg(was)} kg) is now part of your new 1RM, so it is back to 0 kg. Your first test stays on your IGCSE sheet.`;
@@ -2321,12 +2323,10 @@ function sha256(s) {
         function updatePR(idx, val) {
             const machine = store[currentUser].machines[idx];
             const newPr = parseFloat(val) || 0;
-            const note = resetLevelForNewPr(machine, newPr);
             recordPrHistory(machine, newPr); // manual edit — logged, but NOT counted as a verified checkpoint
             machine.pr = newPr;
             saveStore();
             renderMachines();
-            if (note) showToast(note, 6000);
         }
 
 
@@ -2351,9 +2351,11 @@ function sha256(s) {
                 if (!confirm(`Confirm "${machine.name}" 1RM is verified at ${machine.pr} kg? This locks in today as the last-checked date.`)) return;
             }
 
+            const note = resetLevelForNewPr(machine, machine.pr);
             recordVerifiedPr(machine, machine.pr);
             saveStore();
             renderMachines();
+            if (note) showToast(note, 6000);
         }
 
 
