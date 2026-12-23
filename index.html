@@ -310,6 +310,10 @@
     <div id="cloudBanner" hidden style="background:#b42318; color:#fff; font-weight:700; padding:12px 14px; border-radius:8px; margin-bottom:8px; text-align:center;">
         ⚠️ NOT SAVED TO THE CLOUD — your work is only on this device. Do not close this page. Check the wifi; it will save by itself when it is back.
     </div>
+    <div id="updateBanner" hidden style="background:#1f6feb; color:#fff; font-weight:700; padding:10px 14px; border-radius:8px; margin-bottom:8px; text-align:center;">
+        🆕 A new version of the app is ready. Your work is saved.
+        <button type="button" onclick="reloadForUpdate()" style="margin-left:8px; padding:6px 14px; border-radius:6px; border:0; background:#fff; color:#1f6feb; font-weight:700; cursor:pointer;">Reload now</button>
+    </div>
 
     <nav class="tab-bar" role="tablist">
         <button class="tab-btn" role="tab" data-for="rm" onclick="showTab('rm')">💪 My 1RM</button>
@@ -1400,6 +1404,24 @@ function sha256(s) {
         window.addEventListener('online', updateCloudBanner);
         window.addEventListener('offline', updateCloudBanner);
 
+        // Tablets keep this page open for days, so ask the site now and then whether it holds a
+        // newer page than the one running here (compared by the server's Last-Modified date).
+        const PAGE_DATE = Date.parse(document.lastModified);
+        async function checkForNewVersion() {
+            if (location.protocol !== 'https:' || document.hidden) return;
+            try {
+                const res = await fetch(location.pathname, { method: 'HEAD', cache: 'no-store' });
+                const live = Date.parse(res.headers.get('last-modified') || '');
+                if (live - PAGE_DATE > 5000) document.getElementById('updateBanner').hidden = false;
+            } catch (e) {}
+        }
+        // A fresh address skips every cache; the draft is written on the way out (pagehide).
+        function reloadForUpdate() { location.replace(location.pathname + '?v=' + Date.now()); }
+        if (/[?&]v=\d+/.test(location.search)) history.replaceState(null, '', location.pathname);
+        document.addEventListener('visibilitychange', checkForNewVersion);
+        setInterval(checkForNewVersion, 30 * 60 * 1000);
+        setTimeout(checkForNewVersion, 60 * 1000);
+
         // Teacher backup: every row in the cloud, saved as one file on this device.
         async function downloadBackup() {
             if (!(await askTeacherCode('download a backup of all student data'))) return;
@@ -1988,6 +2010,14 @@ function sha256(s) {
                          ${isVerified ? '✅' : '⚠️'} Verified PR: <b>${m.verifiedPr} kg</b> — last checked ${m.verifiedDate}
                          ${!isVerified ? ' (current value below is unverified)' : ''}
                        </p>`;
+                    // The first test is the starting 1RM on the IGCSE sheet: keep it in view once there is a retest.
+                    const tests = (m.prHistory || []).filter(h => h.verified);
+                    if (tests.length > 1) {
+                        const gain = m.verifiedPr - tests[0].pr;
+                        verifiedLine += `<p style="font-size:0.78rem; margin-top:4px; color:var(--text-muted);">
+                             📍 First test: <b>${tests[0].pr} kg</b> on ${tests[0].date} (your starting 1RM on the IGCSE sheet) · <b style="color:${gain > 0 ? 'var(--accent-green)' : 'var(--text-muted)'};">${gain >= 0 ? '+' : ''}${kg(gain)} kg</b> since
+                           </p>`;
+                    }
                 }
                 const showVerifyBtn = !isVerified && m.pr > 0;
                 container.innerHTML += `
@@ -2153,11 +2183,12 @@ function sha256(s) {
             }
 
             recordVerifiedPr(machine, appliedPR); // testing on the Epley table is a real, deliberate test
+            const note = resetLevelForNewPr(machine, appliedPR);
             machine.pr = appliedPR;
             saveStore();
             renderMachines();
             closeEpleyModal();
-            alert(`Verified 1RM PR: ${appliedPR} kg (based on ${weight} kg × ${reps} reps)!`);
+            alert(`Verified 1RM PR: ${appliedPR} kg (based on ${weight} kg × ${reps} reps)!${note ? '\n\n' + note : ''}`);
         }
 
 
@@ -2278,13 +2309,24 @@ function sha256(s) {
         }
 
 
+        // A new 1RM already holds the strength the level-up kg stood for: keeping both counts
+        // the gain twice and sets the target too heavy. The test history is left untouched.
+        function resetLevelForNewPr(machine, newPr) {
+            if (!machine.levelKg || newPr === machine.pr) return '';
+            const was = machine.levelKg;
+            machine.levelKg = 0;
+            return `Your level-up (${was > 0 ? '+' : ''}${kg(was)} kg) is now part of your new 1RM, so it is back to 0 kg. Your first test stays on your IGCSE sheet.`;
+        }
+
         function updatePR(idx, val) {
             const machine = store[currentUser].machines[idx];
             const newPr = parseFloat(val) || 0;
+            const note = resetLevelForNewPr(machine, newPr);
             recordPrHistory(machine, newPr); // manual edit — logged, but NOT counted as a verified checkpoint
             machine.pr = newPr;
             saveStore();
             renderMachines();
+            if (note) showToast(note, 6000);
         }
 
 
@@ -3347,7 +3389,7 @@ function sha256(s) {
                 const n = ri + 1;
                 setTxt(`ExerciseRow${n}_1`, row.name);
                 setTxt(`1RM kgRow${n}_1`, row.baselinePr);
-                setTxt(`1RM testRow${n}_1`, row.retestPr);
+                setTxt(n === 6 ? 'IRM testRow6_1' : `1RM testRow${n}_1`, row.retestPr);   // Cambridge's form misnames row 6 (capital I)
                 row.cells.forEach((c, ci) => setTxt(`WRS${ci + 1}_Row${n}_1`, c));
             });
 
@@ -3622,6 +3664,7 @@ function sha256(s) {
                 const lastLine = last ? `${last.date} — ${goalLabel(last)}${last.rpe ? ` (RPE ${last.rpe}/5)` : ''}` : 'No sessions logged';
                 const routine = (store[name].routine || []).filter(Boolean);
                 const picked = ((store[name].igcsePicks) || []).length;
+                const onSheet = igcseSessions(name).length;   // what the sheet really holds, ticked or automatic
                 const draft = draftToday(name);
                 const concerns = [...planConcerns(name), ...draftConcerns(draft)];
                 const warn = concerns.length ? ' <span>&#9888;&#65039;</span>' : '';
@@ -3651,7 +3694,7 @@ function sha256(s) {
                     <p style="font-size:0.85rem; margin-top:6px;">
                         🏋️ <b>${hist.length}</b> session${hist.length === 1 ? '' : 's'} logged (<b style="color:var(--accent-green);">${hist.filter(h => h.successRate === 100).length}</b> at 100%)
                         &nbsp;·&nbsp; 🔧 <b>${routine.length}</b> machine${routine.length === 1 ? '' : 's'} chosen
-                        &nbsp;·&nbsp; 📄 <b style="color:${picked ? 'var(--accent-green)' : 'var(--text-muted)'};">${picked}/${IGCSE_SHEET_SESSIONS}</b> ticked for the sheet${todayLine}
+                        &nbsp;·&nbsp; 📄 <b style="color:${onSheet >= IGCSE_SHEET_SESSIONS ? 'var(--accent-green)' : 'var(--accent-orange)'};">${onSheet}/${IGCSE_SHEET_SESSIONS}</b> on the IGCSE sheet ${picked ? '(ticked)' : '(automatic)'}${todayLine}
                     </p>
                     ${routine.length
                         ? `<div style="display:flex; flex-wrap:wrap; gap:4px; margin-top:6px;">${routine.map(n =>
