@@ -1,11 +1,12 @@
-# Supabase's free plan pauses a project after 7 days with no activity.
-# This reads one row every 3 days so the gym tracker never pauses, even in the holidays.
+# Supabase's free plan pauses a project after 7 days of low activity; its FAQ says a few
+# requests a day usually keep it awake. This reads one row three times a day, even in the
+# holidays, at :17 because GitHub delays or drops scheduled runs most at the start of an hour.
 # GitHub switches off scheduled workflows in a repository with no commits for 60 days,
 # so once the last commit is 45 days old this commits today's date to stay switched on.
 name: Keep Supabase awake
 on:
   schedule:
-    - cron: '0 6 */3 * *'
+    - cron: '17 */8 * * *'
   workflow_dispatch:
     inputs:
       force_commit:
@@ -20,7 +21,7 @@ jobs:
     steps:
       - name: Read one row from the database
         run: |
-          curl -fsS "https://jhbvlvnggvbrgjhgcdaw.supabase.co/rest/v1/workouts?select=user_id&limit=1"             -H "apikey: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpoYnZsdm5nZ3ZicmdqaGdjZGF3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODc2MjUzNzgsImV4cCI6MjEwMzIwMTM3OH0.HLPqguyGiEnSC9s3uR6u4J1lpQZpRQRvGXi4ATmP1cI" -H "Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpoYnZsdm5nZ3ZicmdqaGdjZGF3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODc2MjUzNzgsImV4cCI6MjEwMzIwMTM3OH0.HLPqguyGiEnSC9s3uR6u4J1lpQZpRQRvGXi4ATmP1cI"
+          curl -fsS --retry 3 "https://jhbvlvnggvbrgjhgcdaw.supabase.co/rest/v1/workouts?select=user_id&limit=1"             -H "apikey: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpoYnZsdm5nZ3ZicmdqaGdjZGF3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODc2MjUzNzgsImV4cCI6MjEwMzIwMTM3OH0.HLPqguyGiEnSC9s3uR6u4J1lpQZpRQRvGXi4ATmP1cI" -H "Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpoYnZsdm5nZ3ZicmdqaGdjZGF3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODc2MjUzNzgsImV4cCI6MjEwMzIwMTM3OH0.HLPqguyGiEnSC9s3uR6u4J1lpQZpRQRvGXi4ATmP1cI"
       - uses: actions/checkout@v5
       - name: Keep this schedule switched on
         run: |
